@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp b/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
-index ed814b59f..0ab9ca3eb 100644
+index 778d012bc..bfbc2e524 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan-buffers.cpp
 @@ -284,7 +284,14 @@ void * ggml_vk_host_malloc(size_t size) {
@@ -85,10 +85,10 @@ index ed814b59f..0ab9ca3eb 100644
              return;
          }
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan-types.h b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
-index b4fec2da4..7f869ce2b 100644
+index a121436e6..8c95a05e7 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan-types.h
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan-types.h
-@@ -726,6 +726,7 @@ struct vk_device_struct {
+@@ -747,6 +747,7 @@ struct vk_device_struct {
      uint32_t shader_core_count;
      bool uma;
      bool rebar;
@@ -96,7 +96,7 @@ index b4fec2da4..7f869ce2b 100644
      bool prefer_host_memory;
      bool float_controls_rte_fp16;
      bool float_controls_denorm_preserve_fp16;
-@@ -1367,6 +1368,7 @@ struct ggml_backend_vk_buffer_context {
+@@ -1399,6 +1400,7 @@ struct ggml_backend_vk_buffer_context {
  struct vk_host_allocation {
      void *    base = nullptr;
      size_t    size = 0;
@@ -105,10 +105,10 @@ index b4fec2da4..7f869ce2b 100644
  };
  
 diff --git a/ggml/src/ggml-vulkan/ggml-vulkan.cpp b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-index ecd46d828..d578d72c4 100644
+index 74486b850..b589238f2 100644
 --- a/ggml/src/ggml-vulkan/ggml-vulkan.cpp
 +++ b/ggml/src/ggml-vulkan/ggml-vulkan.cpp
-@@ -4468,6 +4468,26 @@ static bool ggml_vk_has_rebar(const vk::PhysicalDevice & physical_device) {
+@@ -4562,6 +4562,26 @@ static bool ggml_vk_has_rebar(const vk::PhysicalDevice & physical_device) {
  
  static void ggml_vk_device_start_keepalive(vk_device& device);
  
@@ -135,7 +135,7 @@ index ecd46d828..d578d72c4 100644
  vk_device ggml_vk_get_device(size_t idx) {
      VK_LOG_DEBUG("ggml_vk_get_device(" << idx << ")");
  
-@@ -4713,6 +4733,7 @@ vk_device ggml_vk_get_device(size_t idx) {
+@@ -4812,6 +4832,7 @@ vk_device ggml_vk_get_device(size_t idx) {
          device->subgroup_size_log2 = uint32_t(log2f(float(device->subgroup_size)));
          device->uma = device->properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
          device->rebar = ggml_vk_has_rebar(device->physical_device);
@@ -143,7 +143,7 @@ index ecd46d828..d578d72c4 100644
          if (sm_builtins) {
              device->shader_core_count = sm_props.shaderSMCount;
          } else if (amd_shader_core_properties2) {
-@@ -5464,6 +5485,18 @@ vk_device ggml_vk_get_device(size_t idx) {
+@@ -5612,6 +5633,18 @@ vk_device ggml_vk_get_device(size_t idx) {
      return vk_instance.devices[idx];
  }
  
@@ -162,7 +162,7 @@ index ecd46d828..d578d72c4 100644
  static void ggml_vk_print_gpu_info(size_t idx) {
      GGML_ASSERT(idx < vk_instance.device_indices.size());
      size_t dev_num = vk_instance.device_indices[idx];
-@@ -5656,6 +5689,7 @@ static void ggml_vk_print_gpu_info(size_t idx) {
+@@ -5819,6 +5852,7 @@ static void ggml_vk_print_gpu_info(size_t idx) {
      const size_t subgroup_size = (default_subgroup_size != 0) ? default_subgroup_size : subgroup_props.subgroupSize;
      const bool uma = props2.properties.deviceType == vk::PhysicalDeviceType::eIntegratedGpu;
      const bool rebar = ggml_vk_has_rebar(physical_device);
@@ -170,7 +170,7 @@ index ecd46d828..d578d72c4 100644
  
      integer_dot_product = integer_dot_product
                         && (shader_integer_dot_product_props.integerDotProduct4x8BitPackedSignedAccelerated ||
-@@ -5703,8 +5737,8 @@ static void ggml_vk_print_gpu_info(size_t idx) {
+@@ -5870,8 +5904,8 @@ static void ggml_vk_print_gpu_info(size_t idx) {
  #endif
  
      std::string device_name = props2.properties.deviceName.data();
@@ -181,7 +181,7 @@ index ecd46d828..d578d72c4 100644
                props2.properties.limits.maxComputeSharedMemorySize, integer_dot_product, matrix_cores.c_str());
  
      if (props2.properties.deviceType == vk::PhysicalDeviceType::eCpu) {
-@@ -6265,6 +6299,13 @@ vk_subbuffer ggml_vk_tensor_subbuffer(
+@@ -6432,6 +6466,13 @@ vk_subbuffer ggml_vk_tensor_subbuffer(
          ggml_vk_host_get(ctx->device, tensor->data, buffer, offset);
      }
      if (!buffer) {
@@ -195,7 +195,7 @@ index ecd46d828..d578d72c4 100644
          auto buf_ctx = (ggml_backend_vk_buffer_context *)tensor->buffer->context;
          buffer = buf_ctx->dev_buffer;
          offset = vk_tensor_offset(tensor) + tensor->view_offs;
-@@ -7353,6 +7394,15 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
+@@ -7520,6 +7561,15 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
              return true;
          }
      case VK_VENDOR_ID_INTEL:
@@ -211,7 +211,7 @@ index ecd46d828..d578d72c4 100644
          if (device->architecture == vk_device_architecture::INTEL_XE2) {
              if (src0_type == GGML_TYPE_Q2_0 || src0_type == GGML_TYPE_Q2_K || src0_type == GGML_TYPE_Q3_K || src0_type == GGML_TYPE_Q6_K) {
                  return true;
-@@ -16395,6 +16445,21 @@ static void ggml_backend_vk_device_get_props(ggml_backend_dev_t dev, struct ggml
+@@ -16656,6 +16706,21 @@ static void ggml_backend_vk_device_get_props(ggml_backend_dev_t dev, struct ggml
  static ggml_backend_t ggml_backend_vk_device_init(ggml_backend_dev_t dev, const char * params) {
      UNUSED(params);
      ggml_backend_vk_device_context * ctx = (ggml_backend_vk_device_context *)dev->context;
@@ -233,7 +233,7 @@ index ecd46d828..d578d72c4 100644
      return ggml_backend_vk_init(ctx->device);
  }
  
-@@ -17226,7 +17291,7 @@ static ggml_backend_dev_t ggml_backend_vk_reg_get_device(ggml_backend_reg_t reg,
+@@ -17486,7 +17551,7 @@ static ggml_backend_dev_t ggml_backend_vk_reg_get_device(ggml_backend_reg_t reg,
          static std::mutex mutex;
          std::lock_guard<std::mutex> lock(mutex);
          if (!initialized) {
@@ -242,7 +242,7 @@ index ecd46d828..d578d72c4 100644
              for (int i = 0; i < ggml_backend_vk_get_device_count(); i++) {
                  ggml_backend_vk_device_context * ctx = new ggml_backend_vk_device_context;
                  char desc[256];
-@@ -17236,7 +17301,9 @@ static ggml_backend_dev_t ggml_backend_vk_reg_get_device(ggml_backend_reg_t reg,
+@@ -17496,7 +17561,9 @@ static ggml_backend_dev_t ggml_backend_vk_reg_get_device(ggml_backend_reg_t reg,
                  ctx->description = desc;
                  ctx->is_integrated_gpu = ggml_backend_vk_get_device_type(i) == vk::PhysicalDeviceType::eIntegratedGpu;
                  ctx->pci_bus_id = ggml_backend_vk_get_device_pci_id(i);
