@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index a07e9a622..691bda6c7 100644
+index fbac41fdb..29009b776 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -6156,6 +6156,15 @@ bool ggml_backend_cuda_register_host_buffer(void * buffer, size_t size) {
+@@ -3941,6 +3941,15 @@ bool ggml_backend_cuda_register_host_buffer(void * buffer, size_t size) {
  
  #if CUDART_VERSION >= 11010 || defined(GGML_USE_MUSA) || defined(GGML_USE_HIP)
      cudaError_t err = cudaHostRegister(buffer, size, cudaHostRegisterPortable | cudaHostRegisterReadOnly);
@@ -19,10 +19,10 @@ index a07e9a622..691bda6c7 100644
          // clear the error
          (void)cudaGetLastError();
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index ba35af021..d315bd935 100644
+index db30860ca..f4c947776 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
-@@ -16,6 +16,18 @@
+@@ -17,6 +17,18 @@
  #include <unordered_map>
  #include <vector>
  
@@ -41,7 +41,7 @@ index ba35af021..d315bd935 100644
  namespace {
  
  // ClassLRU: one LRU list per frequency class, over the experts of a group of layers
-@@ -316,6 +328,18 @@ static bool llama_moe_cache_is_host_weight(const ggml_tensor * t) {
+@@ -322,6 +334,18 @@ static bool llama_moe_cache_is_host_weight(const ggml_tensor * t) {
          ggml_backend_buffer_is_host(t->buffer);
  }
  
@@ -60,7 +60,7 @@ index ba35af021..d315bd935 100644
  }
  
  struct llama_moe_cache::impl {
-@@ -368,6 +392,8 @@ struct llama_moe_cache::impl {
+@@ -380,6 +404,8 @@ struct llama_moe_cache::impl {
  
      static constexpr int64_t max_batch = 32;
  
@@ -69,7 +69,7 @@ index ba35af021..d315bd935 100644
      int32_t n_expert_used;
  
      stats stats_small; // up to 8 tokens per ubatch
-@@ -399,8 +425,15 @@ struct llama_moe_cache::impl {
+@@ -411,8 +437,15 @@ struct llama_moe_cache::impl {
      // views used by copy_experts
      ggml_context_ptr ctx_views;
  
@@ -86,7 +86,7 @@ index ba35af021..d315bd935 100644
          for (size_t i = 0; i < backends.size(); ++i) {
              const auto dev_type = ggml_backend_dev_type(ggml_backend_get_device(backends[i]));
              if (dev_type == GGML_BACKEND_DEVICE_TYPE_GPU || dev_type == GGML_BACKEND_DEVICE_TYPE_IGPU) {
-@@ -634,6 +667,7 @@ struct llama_moe_cache::impl {
+@@ -727,6 +760,7 @@ struct llama_moe_cache::impl {
                  }
              }
          }
@@ -94,7 +94,7 @@ index ba35af021..d315bd935 100644
      }
  
      // the device that caches layer il
-@@ -679,7 +713,146 @@ struct llama_moe_cache::impl {
+@@ -772,7 +806,146 @@ struct llama_moe_cache::impl {
          fwrite(ids.data(), sizeof(int32_t), ids.size(), trace);
      }
  
@@ -241,7 +241,7 @@ index ba35af021..d315bd935 100644
          log_stats();
          if (trace != nullptr) {
              fclose(trace);
-@@ -882,6 +1055,10 @@ llama_moe_cache::llama_moe_cache(const llama_model & model, bool no_alloc, const
+@@ -991,6 +1164,10 @@ llama_moe_cache::llama_moe_cache(const llama_model & model, bool no_alloc, const
      pimpl(new impl(model, no_alloc, backends, bufts, size, cpu_share)) {
  }
  
@@ -253,10 +253,10 @@ index ba35af021..d315bd935 100644
  
  ggml_tensor * llama_moe_cache::get_experts(const ggml_tensor * w) const {
 diff --git a/src/llama-moe-cache.h b/src/llama-moe-cache.h
-index 833eac360..2098dcacd 100644
+index e2e9adad5..e8a630f37 100644
 --- a/src/llama-moe-cache.h
 +++ b/src/llama-moe-cache.h
-@@ -56,6 +56,10 @@ public:
+@@ -65,6 +65,10 @@ public:
      // ggml_backend_sched copy callback, returns false if src is not a slot map
      bool copy(ggml_backend_t backend, const ggml_tensor * src, ggml_tensor * dst, ggml_cgraph * graph);
  
