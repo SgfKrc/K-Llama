@@ -2,18 +2,25 @@
   <img src="docs/assets/banner.svg" alt="K-Llama — Llama.cpp for Kircheis" width="100%">
 </p>
 
-# K-Llama v2.2
+# K-Llama v3
 
 **面向非整模加载 · 基于定制化 llama.cpp 引擎 · 轻量化大模型分布式边缘推理优化系统**
 
 **中文** | [English](docs/README.en.md)
 
-> 状态：**现行开发版 v2.2**；结题版本 v2.1（已冻结）
-> 更新日期：2026-11-13
+> 状态：**v3 设计阶段**（面向 **Qwen4** 架构）；v2.2 冻结为 Qwen3.5 线，仅保留可追溯
+> 更新日期：2026-12-04
+> 上游基底：llama.cpp `59b716523`（2026-12-04）
 > 适用范围：分段链的对外入口——定位、能力、快速开始、关键约束、实测口径与文档索引。机制归
-> [`docs/design/ARCHITECTURE.md`](docs/design/ARCHITECTURE.md)，边界代价归
+> [`docs/design/ARCHITECTURE.md`](docs/design/ARCHITECTURE.md)，**v3 重构计划归
+> [`docs/design/V3-PLAN.md`](docs/design/V3-PLAN.md)**，边界代价归
 > [`docs/limits/SEGMENTED-LIMITS.md`](docs/limits/SEGMENTED-LIMITS.md)，补丁构成归
 > [`docs/deploy/PATCHES.md`](docs/deploy/PATCHES.md)。
+
+> **v3 的一句话**：Qwen4 把残差流从一路改成四路（`n_embd_out = 4 × n_embd`）、把稠密注意力
+> 换成「线性注意力 + 稀疏注意力」、还多塞了一张 10.7 GB 的 n-gram 表。v2.2 那套「每层一个
+> hidden、KV 各段自管」的假设在它上面不成立，所以 v3 重做跨段状态模型——**不为 Qwen3.5
+> 保留双轨**（用户决定 2026-12-04：不再进一步维护 Qwen3.5，旧版本可追溯）。
 
 K-Llama 让 llama.cpp 按层分段运行：每台机器映射同一份 GGUF，只创建并读取自己那几层的张量，
 段间只传 `n_embd` 个 float 的隐藏态（`src/llama-context.cpp` 的 `ctx_tail`）。改造下沉在
