@@ -2,18 +2,28 @@
   <img src="docs/assets/banner.svg" alt="K-Llama — Llama.cpp for Kircheis" width="100%">
 </p>
 
-# K-Llama v2.2
+# K-Llama v3
 
 **面向非整模加载 · 基于定制化 llama.cpp 引擎 · 轻量化大模型分布式边缘推理优化系统**
 
 **中文** | [English](docs/README.en.md)
 
-> 状态：**现行开发版 v2.2**；结题版本 v2.1（已冻结）
-> 更新日期：2026-11-13
+> 状态：**v3 设计阶段**（面向 **Qwen4** 架构）；v2.2 冻结为 Qwen3.5 线，仅保留可追溯
+> 更新日期：2026-12-04
+> 上游基底：llama.cpp `59b716523`（2026-12-04）
 > 适用范围：分段链的对外入口——定位、能力、快速开始、关键约束、实测口径与文档索引。机制归
-> [`docs/design/ARCHITECTURE.md`](docs/design/ARCHITECTURE.md)，边界代价归
+> [`docs/design/ARCHITECTURE.md`](docs/design/ARCHITECTURE.md)，**v3 重构计划归
+> [`docs/design/V3-PLAN.md`](docs/design/V3-PLAN.md)**，与 Strata 的性能对照归
+> [`docs/design/ENGINE-COMPARISON.md`](docs/design/ENGINE-COMPARISON.md)，
+> [4070 Laptop 的 512K 案例](docs/design/STRATA-4070-CASE.md) 与
+> [KVMem 上游差距](docs/design/KVMEM-GAP.md) 归第三、四篇，边界代价归
 > [`docs/limits/SEGMENTED-LIMITS.md`](docs/limits/SEGMENTED-LIMITS.md)，补丁构成归
 > [`docs/deploy/PATCHES.md`](docs/deploy/PATCHES.md)。
+
+> **v3 的一句话**：Qwen4 把残差流从一路改成四路（`n_embd_out = 4 × n_embd`）、把稠密注意力
+> 换成「线性注意力 + 稀疏注意力」、还多塞了一张 10.7 GB 的 n-gram 表。v2.2 那套「每层一个
+> hidden、KV 各段自管」的假设在它上面不成立，所以 v3 重做跨段状态模型——**不为 Qwen3.5
+> 保留双轨**（用户决定 2026-12-04：不再进一步维护 Qwen3.5，旧版本可追溯）。
 
 K-Llama 让 llama.cpp 按层分段运行：每台机器映射同一份 GGUF，只创建并读取自己那几层的张量，
 段间只传 `n_embd` 个 float 的隐藏态（`src/llama-context.cpp` 的 `ctx_tail`）。改造下沉在
@@ -29,26 +39,33 @@ slot、prompt cache 全部走原生实现，客户端不需要知道段在哪台
 
 ## 上游与版本
 
-2026-11-12，上游从 `09338b85e` 起更新 31 个提交（到 `5676dfbe0`，tag `b12342`）。核心是 PR #30565
-"llama : prune"（为 v1.0.0 发布准备）：18 个 NextN / layer-input / embd-row / state-row API 从
-`src/llama-ext.h`（staging header）转正进 `include/llama.h`，`llama_set_embd_state_src` 改名
-`llama_set_ctx_state_src`。这是**地基转正**，不是能力变更：分段透传正建立在这三条通道上（head 出
-pre-norm hidden，relay / tail 经 embd row 消费），补丁不必再往 staging header 补 `extern "C"`
-（`include/llama.h:52` 自带）；`split_*` 协议层上游没有，一行不动。上游这套 API 面向进程内的 draft 头组合，
-跨机走 RPC backend + RDMA，与本项目特征透传不撞车；同批 `3bce8bd50`、`3ba1ce0e2` 也直接受益。
+**v3 面向 Qwen4**，基底是上游 llama.cpp `2ed8d0971`（2026-12-06）。v2.x 那条线是围绕 Qwen3.5
+长出来的，现已冻结为**归档线**——不再进一步维护 Qwen3.5 相关内容，也不保证 v3 接入 Qwen4 后
+对旧架构仍然兼容（双轨会让数据流分叉，见 `docs/design/V3-PLAN.md` §3）。
 
 | 版本 | 基底 | 状态与口径 |
 | --- | --- | --- |
-| v2.1 | `09338b85e` | **结题版本，已冻结**：代码侧 tag `v2.1`（`4acf03c8b`，树 `548c3dfb0`）、`v2.1-kvmem`（`3f930466d`，树 `192b2a3d0`）；本仓 tag `v2.1`（`074dea49`，树 `83f31877`） |
-| v2.2 | `5676dfbe0` | **现行开发版**（跟随上游的下一版）：能力与判据沿用 v2.1；实测未重测，验收已重跑（73/0/1，见下）；是否纳入结题待定 |
+| v2.1 | `09338b85e` | **结题、冻结**：tag `v2.1`（树 `548c3dfb0`）、`v2.1-kvmem`（`3f930466d`，树 `192b2a3d0`） |
+| v2.2 | `5676dfbe0` → `59b716523` | **Qwen3.5 归档线**：能力与判据见下文「能力」「实测」，模型一律是 Qwen3.5 / Qwen3.6；分支 `slimarc/v2.2` 保持可编译，不再跟进上游 |
+| **v3** | **`2ed8d0971`** | **现行设计阶段**：面向 Qwen4（`qwen4exp`），跨段状态模型重做，见 [`V3-PLAN.md`](docs/design/V3-PLAN.md) |
 
-v2.2 的目标是把 **prefill / decode 分离**做完整，含三件：推翻远程链的单序列边界（v2.1 的理由是
-「远程链不是多租户」）；引入批处理（`OP_DECODE` 每行带 `seq_id`，prefill chunk 与 decode token 混在
-同一 batch）；prefill / decode 分离调度。v2.1 多序列实测 `-np 2` 端到端 0.81×、并发 prefill 0.70×。
-留到 v3：多请求批处理（N 个请求的 hidden 打包进一帧，往返除以 N）、链式拓扑（现为星形，一次 decode
-4 次跨网单程，段间直连省一次单程 12.5–15 ms、约 6–7%，但要沿链重做 `seq_rm` / checkpoint / 错误传播，约 15–20 人天）。
+**v3 为什么不是「加个 arch 分支」**：Qwen4 把残差流从一路改成四路（`n_embd_out = 4 × n_embd`，
+40 层里每层 10 个 `hc_*` 张量）、把稠密注意力换成「3 层线性 + 1 层稀疏」（稀疏层的 indexer 有独立
+KV 和 4:1 池化）、还多一张 10.7 GB 的 n-gram 表压在 layer 1。v2.2 那套「每层一个 hidden、KV 各段
+自管」的假设在其中三条上不成立。
+
+**v3 已经确定的三个跨段通道**（详见 V3-PLAN §2）：
+
+| 通道 | 内容 | 量级 |
+| --- | --- | --- |
+| 跨段隐态 | 完整 `res_hc`（**8192**，不是折叠后的 2048） | 32 KB/token |
+| indexer 前缀 KV | pooled key + 尾部未池化 raw key | ~16 B/token |
+| recurrent 状态 | 每层**两套**（attn + conv 历史） | 小，形状待定 |
 
 ## 能力
+
+> **以下为 v2.2（Qwen3.5 线）的实测**，保留作归档与对照。Qwen4 的对应数据要等 v3 验收装置
+> 重建后才有（见 V3-PLAN §4 M3）。表中「2B 链」= `qwen35-2b-Q4_K_M`，「35B」= Qwen3.6-35B-A3B。
 
 | 能力 | 结论与判据 | 详细版 |
 | --- | --- | --- |
@@ -133,8 +150,10 @@ llama-server -m model.gguf --split-layer-range 0:32 -c 4096 \
 ## 关键约束
 
 1. **架构**：链首必须导出 `output_norm` 之前的隐藏态。`split_arch_exports_pre_norm()`
-   （`src/llama-context.cpp`）只认 `qwen35` / `qwen35moe`，其他架构在建上下文前报错退出。tail 段
-   只出 logits，不受此限。
+   （`src/llama-context.cpp`）在 v2.2 只认 `qwen35` / `qwen35moe`；**v3 要换成 `qwen4exp`**，并且
+   白名单里的每个 arch 都必须验证「最后一层导出的是哪种 hidden」——Qwen4 导出的是
+   `hc_stream_mean()` 折叠后的 2048 宽版本，而跨段要传的是未折叠的 8192（V3-PLAN §2.1）。
+   tail 段只出 logits，不受此限。
 2. **多模态位置**：4 个 M-RoPE section 能跨段传（`src/llama-context.cpp` 的
    `split_expand_pos()`），端到端未跑，见 [SPLIT-MEASUREMENTS] §7。
 3. **远程链单序列**：`llama_split_attach_remote()` 拒绝 `n_seq_max > 1`。并发在 head 那台起多个
@@ -187,42 +206,31 @@ llama-server -m model.gguf --split-layer-range 0:32 -c 4096 \
 
 ## 代码与验收
 
-- fork（v2.2 现行版）：`H:\llamacpp-c`，分支 `slimarc/v2.2`，HEAD `6d0fa16c9`（基底 `5676dfbe0` 之后 7 个提交，
-  tag `b12342`），树 `61781c712`；相对基底 55 文件 / +21788 −238。
-- [llamacpp-split.patch]：45 文件 / +18123 −237 / 20238 行 / 1077.2 KiB。纯分段链的完整补丁（协议
-  v7 / v8 / v9 / v10 都在其中），机制清单见 [PATCHES]；不含 SLIM-ARC，可单独编译、单独通过全部验收。
-- [llamacpp-slimarc.patch]：13 文件 / +3665 −1 / 3790 行 / 164.2 KiB。SLIM-ARC prefetch，默认
-  关闭，`SLIM_ARC_PREFETCH=1` 才装。借用的只有这一块：专家驻留、KV 驱逐、I/O 调度器未接，见
-  [SLIM-ARC-接入计划]。
-- 叠加判据：`5676dfbe0` + 主补丁 → 树 `2541c9d29`；再叠增量 → 树 `61781c712`，与 HEAD 的树相同
-  （`git write-tree` 校验，见 `scripts/export_patches.sh`）。
-- 构建：[BUILD] 给出从 `5676dfbe0` + 补丁到二进制的实测命令、8 个 `build-*` 的开关矩阵与 CPU
-  变体基线；改 `.h` 必须 `--clean-first`。
-- 与上游（v2.1 rebase 口径）：16 个文件与 `09338b85e` 逐字节相同（rebase 前 0 个）。移除的 17 个文件改动属落后于
-  上游——上游已含那些提交；`src/models/dflash.cpp` 因 device-buffer 诊断行重新进入变更集。清单见
-  [PATCHES]「与上游 193 个提交的重合」。
+**v3 当前状态**（2026-12-05）：
 
-验收判据是逐位 / 逐字节的 logits，不比生成的文字；下表是 v2.1 结题的结果（2026-11-12）。**v2.2 已重跑**（2026-11-13）为 `PASS=73 FAIL=0 SKIP=1`——SKIP 的是组 13 的 4 项（KVMem 构建未随 v2.2 rebase），组 13 齐备时 77/0/0：
+| 项 | 值 |
+| --- | --- |
+| fork | `H:\llamacpp-c`，分支 `rebase/onto-20261115` @ `d8b155e68`（13 提交，基 `59b716523`） |
+| 本仓分支 | `slimarc/v3` |
+| 能跑 | **Qwen4-35B-A3B 整模**（UD-Q4_K_M 32.76 GiB，含 10.7 GB lazy n-gram 表），CPU 5.3 t/s |
+| 切机 | **未测**（v2.2 的协议不能直接用在 Qwen4 上，见 V3-PLAN §2） |
+| 补丁 | 三补丁仍按 v2.2 / Qwen3.5 口径（[PATCHES]），**v3 不沿用** |
+| 验收 | 现有 `verify.sh` 全是 Qwen3.5 的，**v3 要重建**（V3-PLAN §4 M3） |
+| 性能差距 | 同模型下 llama.cpp 比 Strata 慢 1.5–2×，主因是**每层主机↔设备往返**（`llama-moe-cache.cpp:1078-1080` 的 D2H + `ggml_backend_synchronize`），不是 kernel；可抄的清单见 [`ENGINE-COMPARISON.md`](docs/design/ENGINE-COMPARISON.md) §4 |
 
-| 套件 | 结果 | 判据 |
-| --- | ---: | --- |
-| `bash verify/verify.sh` | 95（十五组：1–8 组 22 + 组 9 2 + 组 10 20 + 组 11 8 + 组 12 1 + 组 13 4 + 组 14 20 + 组 15 18） | 逐位 / 逐字节；组 11 直接跑 `llama-server + 链 + -md` 产品路径，组 12 用 CUDA 构建验段级 offload，组 13 用 KVMem 构建（`build-kvmem2`，`LLAMA_KVMEM=ON`）验 KV 虚拟化，组 14 验远程链 `-np 2` 的 per-seq 投机四通道（判据 7–11），组 15 验远程链多序列的基础语义（判据 2–6） |
-| `verify/verify_chain_death.py` | 36 | 120 s 读超时、链死而进程活、失败可见 |
-| `verify/verify_seq_id.py` | 9 | 跨段 `seq_id` 与位置 |
-| `verify/verify_mtp.sh` / `verify/verify_mtp_e2e.sh` | 6 / 6 | 链上 draft 与整模逐位、端到端逐字节 |
-| `verify/verify_grammar_spec.sh` / `verify/verify_rbudget_spec.sh` | 23 / 36 | grammar 整帧回退、预算只收紧 |
-| `verify/verify_seq_rm_exact.py --expect-known-fail` | 1 pass / 5 known-fail | 5 条是上游 hybrid 的已知基线，作为对照保留 |
-| 纯分段版（只叠主补丁） | 52 + 36 | 44 文件版（树 `0c307d82a`）独立构建并跑过；最新版见下 |
+**v3 的验收原则不变**：判据仍是逐位 / 逐字节的 logits 与 hidden，不比生成的文字。但**装置要重做**——
+旧 95 项的每一组都绑死了 Qwen3.5-2B 或 Qwen3.6-35B 的路径、层号、tap 列表，Qwen4 上是另一套：
 
-**纯分段版的最新状态**：纯分段树 `586a7e7a1`（45 文件）在独立 worktree @ `09338b85e` + 主补丁
-（`git write-tree` = `586a7e7a1`）上 `--clean-first` 全量构建，`verify.sh` **52/0/0**、
-`verify_chain_death.py` **36/0**（2026-11-11）。上一版 `0c307d82a`（44 文件，2026-11-09）为同一套
-验收。
+| 旧（v2.2） | 新（v3） |
+| --- | --- |
+| 2B 链 `qwen35-2b`（head `0:20` + tail `20:24`） | Qwen4 小尺寸（4B 发布后）；在那之前用 35B + 短上下文 |
+| 35B 整模 21.11 GiB | Qwen4 整模 32.76 GiB（含 10.7 GB lazy 表） |
+| DFlash 8 tap `[2,7,12,17,23,28] + [33,38]` | **Dflash2 5 tap `[19,23,27,31,35]`**，跨段 1 路 |
+| 跨段传 2048 | 跨段传 **8192** |
 
-v2 驱动链的验收（`python checks/verify_*.py` 与 `python -m unittest test_topology test_contract`）已随 v2
-退场到 `slimarc/prototype`，本分支不再持有。`checks/` 下只剩三个 v2 时代的工具（`inspect_disk.py`、
-`probe_bw_ceiling.c`、`verify_cli.py`），不是验收套件；v2.1 的验收在 `verify/`，v2.2 沿用。条目与结果见
-[SPLIT-MEASUREMENTS] §6。
+**v2.2 的验收记录（归档）**：`verify.sh` 曾跑到 `PASS=95 FAIL=0 SKIP=0`（2026-12-04，基底
+`d4adfb478`）；纯分段版 `52/0/0` + `verify_chain_death.py 36/0`。这些数字只对 Qwen3.5 成立，
+**不能移植到 Qwen4**，保留是为了说明「这套装置曾经全绿」而不是「Qwen4 也绿」。
 
 ## 文档地图
 
@@ -248,20 +256,15 @@ v2 驱动链的验收（`python checks/verify_*.py` 与 `python -m unittest test
 | [BUILD] | 从补丁到可执行文件：实测命令、开关矩阵、CPU 变体与公平基线、MSVC 坑、产物清单 |
 | [SEGMENTED-LIMITS] | 每条边界的根因、影响范围、修的时候要付的代价 |
 | [SPLIT-MEASUREMENTS] | v2.1 实测（v2.2 沿用）：checkpoint、MTP、DFlash、协议 v9、选型矩阵、跨机零损失 |
-| [SPECULATION-DATA] | 投机实测明细：逐 prompt、k 扫描、DFlash、选型矩阵、未落盘数字 |
-| [MODEL-SWAP] | 35B 换模型：两份权重、接受率基线、链上 13% 折扣 |
+| [SPECULATION-DATA] · [MODEL-SWAP] | 投机实测明细（逐 prompt、k 扫描、DFlash、选型矩阵、未落盘数字）· 35B 换模型的两份权重、接受率基线、链上 13% 折扣 |
 | [PROTOCOL-V9] | 协议 v5/v7/v8/v9：候选通道、验证行、远程 draft、tap、`seq_rm` 探针 |
 | [CROSS-MACHINE] | 跨机实测：ROG、Surface、回环、Tailscale → Surface |
 | [PATCHES-DETAIL] | 补丁细节：第四代机制表、device-buffer 修复、与上游重合明细 |
-| [MEASUREMENTS] | v2 驱动链的实测数据（量测工具链已退场，归档在 `slimarc/prototype`；引用须注明口径） |
-| [SPECULATION] | 投机判定、成本模型、k 扫描、接入实测 |
+| [MEASUREMENTS] · [SPECULATION] | v2 驱动链实测（工具链已退场，归档在 `slimarc/prototype`；引用须注明口径）· 投机判定、成本模型、k 扫描、接入实测 |
 | [DEPLOYMENT] | 每台放什么、拓扑怎么写、起停与观察、段挂了怎么处置、跨机要配什么 |
 | [TESTING] | 判据与测试通道：测什么、怎么跑、什么算过 |
-| [MEASUREMENT-PITFALLS] | 段内计时为什么骗人，怎么量才有效 |
-| [MEMORY-LIMITS] | 内存与显存的账、校准常数、绑核纪律 |
-| [IGPU-SLOWDOWN] | 核显为什么拖慢、`-ngl` 扫描与交叉点 |
-| [SEGMENT-OFFLOAD] | 分段下 `-ngl` 的语义、段级与端到端实测、MoE 缓存、显存预算 |
-| [PROGRESS] | 当前能力快照与已做的优化 |
+| [MEASUREMENT-PITFALLS] · [MEMORY-LIMITS] | 段内计时为什么骗人·怎么量才有效 · 内存与显存的账、校准常数、绑核纪律 |
+| [IGPU-SLOWDOWN] · [SEGMENT-OFFLOAD] | 核显为什么拖慢、`-ngl` 扫描与交叉点 · 分段下 `-ngl` 的语义、段级与端到端实测、MoE 缓存、显存预算 |
 | [SAMPLING] · [TUI] · [RESPONSES-API] | 采样映射 · TUI 页面与命令 · `/v1/responses` 翻译层 |
 | [SLIM-ARC-接入计划] | prefetch 之外的缺页优化在什么条件下才启用 |
 
@@ -291,10 +294,7 @@ MIT，见 [`LICENSE`](LICENSE)。上游 llama.cpp 同为 MIT，本仓库的补�
 [MEMORY-LIMITS]: docs/legacy/MEMORY-LIMITS.md
 [IGPU-SLOWDOWN]: docs/measure/IGPU-SLOWDOWN.md
 [SEGMENT-OFFLOAD]: docs/measure/SEGMENT-OFFLOAD.md
-[PROGRESS]: docs/legacy/PROGRESS.md
 [SAMPLING]: docs/legacy/SAMPLING.md
 [TUI]: docs/legacy/TUI.md
 [RESPONSES-API]: docs/legacy/RESPONSES-API.md
 [SLIM-ARC-接入计划]: docs/design/SLIM-ARC-接入计划.md
-[llamacpp-split.patch]: docs/llamacpp-split.patch
-[llamacpp-slimarc.patch]: docs/llamacpp-slimarc.patch
