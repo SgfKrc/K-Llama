@@ -179,6 +179,7 @@ raw key 传给 tail。传输量约 **16 B/token**，对比跨段隐态的 32 KB/
 | P1-2 | 去门铃（device 写 ids 到 pinned + 主机 helper 线程轮询） | 2–3 周 | **是**（每 stage 自成图） |
 | P1-3 | 跨块 KV 复用判据（给 v3 前缀 KV 用） | 2–3 天 | 部分 |
 | P1-4 | 按需拉取 KV 页（稀页直送，源头是 llama.cpp PR #33774） | 1–2 周 | 部分 |
+| **P1-5** | **段间流水**：`decode_split` 按 head 的 ubatch 驱动，tail 算第 k 块时 head 算第 k+1 块 | 2–3 周 | 否（改驱动循环） |
 
 **P1-1 是单机收益**：Llama.cpp 的 prefill 是 batch 外循环，每个 ubatch 把所有层用到一次 expert；
 改成层外循环后同一个 expert 权重只搬一次。它的价值与是否跨机无关。
@@ -186,6 +187,18 @@ raw key 传给 tail。传输量约 **16 B/token**，对比跨段隐态的 32 KB/
 **P1-1 也可能解掉 P1-2 的冲突**：Strata 已证明层外循环与按层切机可共存
 （`prefill.cpp:8570-8577`），段边界 = super-chunk 边界而非层边界，段间只传 `T×D` 行 residual。
 **先做 P1-1 再看要不要 P1-2。**
+
+**P1-5 的代码证据**（2026-12-06 实测于 qwen35-2b，`-ngl 0`）。K-Llama 现在的段间是**串行等**，三条事实：
+
+1. `decode_split`（`src/llama-context.cpp:3876`）第一件事是 `decode_plain(batch_inp)`——整个逻辑批（含它的全部 ubatch，`mctx->next()` 循环）算完才往下走；
+2. `split_gather_hidden(split_synced(this), ...)`——`split_synced` 的构造函数就是 `ctx->synchronize()`（`:2870`），头必须完全完成才能取第一行 hidden；
+3. `split_drive_local`（`:3843`）逐段 `build hop → decode → split_synced(stage)`，每段之间都有一次同样的硬同步；远端路径是一帧一发一收。
+
+**流水要插在 ubatch 层，不是 decode 层**：head 内部本来就按 `-ub` 分块跑，只是这个循环被关在 `decode_plain` 里。三处改造：`decode_split` 改成按 head 的 ubatch 驱动；`split_synced` 的 `synchronize()` 换成「等 head 第 k 块完成」的 event/semaphore（`ev_layer_inp_written` / `ev_layer_inp_read` 在 `layer_inp_dev` 通道里已存在，可复用）；最后一层的 logits/row 按 ubatch 收集后汇总（`split_logit_plan` 现在假设「一次调用一次回答」）。
+
+**串行是 prefill 的实现选择，不是自回归的必然**：decode 单 token 确实不能流水（token n+1 要等 token n 的全部层），但 prefill 的一个 chunk 里 2048 个 token 是一次矩阵乘法算完的，段 0 算 chunk k+1 时段 1 可以算 chunk k。Strata 就是这么做的（`prefill.cpp:9936` 的 `std::async`），稳态下两段并行、领先一个 chunk。
+
+**黑盒测法为什么测不出来**：`-ngl 0` 下两段共用同一批 CPU 核、总工作量都是同样多的层，所以「流水」与「串行等」的预期吞吐相同（实测三组配置的差异在 8% 噪声内）。**这种测法只在两段跑在不同设备上时才有判别力**——本机只有一块 RTX 4060 Laptop（8 GB），且 `-ngl` 对 head/tail 是同一份参数，无法只给一段。要判定需要造一个「head 在 GPU、tail 在 CPU」的小 harness：串行时 `t(20+4) ≈ t(20) + t(4)`，流水时 `≈ max + 一个 chunk`。
 
 ### 6.3 明确不跟
 
