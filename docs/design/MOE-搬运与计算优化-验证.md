@@ -1,5 +1,7 @@
 # MoE 优化方案的验证：七条前提逐条判定
 
+> **2026-12-09 起本实现已由上游取代，详见 PATCHES.md**（上游 `d26407674` 的 `90a6562cd` / `9ffa84fc8` / `e58e01624` 三提交已实现等价的 host 专家 pinning）。
+>
 > 面向 `MOE-搬运与计算优化.md`（下称「原方案」）的七条待实证前提 · 基于 2026-11-15 本机实测与代码核查 · 产出可执行的取舍结论
 > 环境：i9-13900H / RTX 4060 Laptop 8 GB / 32 GB RAM，`build-cuda`（CUDA=ON, Vulkan=OFF, NATIVE=ON），HEAD `675b0e30f`
 > 模型：`Qwen3.6-35B-A3B-Claude-4.7-Opus-Reasoning-Distilled-APEX-MTP-I-Quality.gguf`（23.48 GB / 21.86 GiB，`file_type=18`，专家 IQ4_XS 15.75 GiB + Q6_K 8.89 + Q5_K 7.50 + Q8_0 0.90）
