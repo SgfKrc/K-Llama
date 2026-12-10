@@ -75,10 +75,23 @@ SLIM-ARC 补丁得 main-only 树 A，再正向生成两个 `git diff`。结果�
 
 | 补丁 | 叠在什么之上 | 叠完的树 |
 | --- | --- | --- |
-| `llamacpp-split.patch`（主） | 直接叠在基提交 `d4adfb478` 上 | `47821c1ea` |
+| `llamacpp-split.patch`（主） | 直接叠在基提交 `d26407674`（2026-12-08）上 | `5de496f63` |
 | `llamacpp-vulkan-igpu.patch` | 叠在**主补丁之上**（与主补丁正交，也可单独 apply 到基提交） | `7550213e` |
-| `llamacpp-moe-pin.patch` | 叠在**主补丁之上**（`llama_context` 的调用点在主补丁里） | `47821c1ea`（= HEAD `83525f06f`） |
+| `llamacpp-moe-pin.patch` | **独立 apply**（只剩 `ggml-cuda.cu` 的 WDDM 回退，不依赖主补丁） | `5de496f63`（= HEAD `d68d18075`） |
 | `llamacpp-kvmem.patch` | 叠在 **v2.1 的 `548c3dfb0` 之上**（**未随 v2.2 重导**，对 v2.2 树 apply 会冲突） | `192b2a3d0` |
+
+**2026-12-09 更新：三份 patch 文件未随 `d26407674` 重导。**
+
+`scripts/export_patches.sh --base d26407674` 在验证增量 patch 时失败：
+
+```
+error: patch failed: tools/server/server-context.cpp:2715
+error: tools/server/server-context.cpp: patch does not apply
+```
+
+原因是这次 rebase 里 `server : serve a model split across machines` 那个提交的冲突解法取了上游的超集
+（`882eca0e0` 把逐条 min-step 驱逐重写成按 span 稀疏化），脚本按文件分组的增量假设被打破。
+**树 hash `5de496f63` 与二进制状态可信；patch 文件的字节数仍是 `d4adfb478` 时代的口径**，重导待办。
 
 **顺序是硬性的**：主 → SLIM-ARC → KVMem。KVMem 的 `src/llama-context.cpp` 改动相对**叠了 SLIM-ARC 之后**的版本写，
 直接叠在主补丁上会在 `src/llama-context.cpp:14` 冲突（已实测 `git apply --check` 失败）。「主 + KVMem」**不是**合法组合。
