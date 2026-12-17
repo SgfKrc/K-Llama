@@ -21,7 +21,19 @@
 | --- | --- | --- |
 | [`docs/llamacpp-split.patch`](../llamacpp-split.patch)（主补丁） | 第一、二、四代 + v2.2 多序列 + 权重 buffer 策略：层范围加载、分段链、远程段、聚合 memory、checkpoint、server/MTP/DFlash/DSpark 接线、协议 v7/v8/v9/v10（v10 支持远程链多序列）、grammar / rbudget 兼容、`seq_rm` 失败显式化、device-buffer 宽度判定、段级 offload、显存预算、per-seq 投机四通道、SLIM-ARC prefetch（含删掉三个不可达 expert 单元）、`QLH_WEIGHT_BUFT` 显式策略。**不含核显修复、不含 MoE pin** | **126 文件** / +21268 −466 / 25073 行 / 1324.9 KiB（`d4adfb478`） |
 | [`docs/llamacpp-vulkan-igpu.patch`](../llamacpp-vulkan-igpu.patch)（v2.2 核显，与主补丁正交） | Intel 核显四处修复：host buffer 在单堆 UMA 上不 import（#31538 的 UMA OOM）、op_offload 阈值 32→64、MMVQ 放行 Q2/Q3（XE1 上 q2_K 6.5 → 33.9 GB/s）、Q4_K decode GEMV 的预取尾组越界（编译期行数 vs 运行期行数） | **4 文件** / +228 −84 / 462 行 / 28.8 KiB（`d4adfb478`） |
-| [`docs/llamacpp-moe-pin.patch`](../llamacpp-moe-pin.patch)（可选，Linux 才生效） | MoE cache 的 host 专家页 pinning：按 OS 页对齐合并 range、cap 默认 RAM/4、`LLAMA_MOE_PIN_MIB` 覆盖、teardown 注销、`ggml-cuda` 的 ReadOnly fallback。**依赖主补丁**（`llama_context` 的调用点在主补丁里）。Windows WDDM 拒绝大范围 file-backed pin，本机 pinned 0/102 | **3 文件** / +191 −1 / 269 行 / 12.1 KiB（`d4adfb478`） |
+| [`docs/llamacpp-moe-pin.patch`](../llamacpp-moe-pin.patch)（**历史，已由上游取代**） | ~~MoE cache 的 host 专家页 pinning：按 OS 页对齐合并 range、cap 默认 RAM/4、`LLAMA_MOE_PIN_MIB` 覆盖、teardown 注销~~。**上游 `d26407674` 已实现等价能力**：`90a6562cd`（-lm auto 时 pin host 专家）、`9ffa84fc8`（已 pinned 的专家不再走 direct I/O）、`e58e01624`（MoE cache 可与 direct io 并用）。`LLAMA_MOE_PIN_MIB` 也随之消失——上游用自动预算，没有 env 覆盖。fork 现在只剩 `ggml-cuda.cu` 的 **9 行 WDDM 回退**：WDDM 拒绝 `cudaHostRegisterReadOnly`（匿名页与 file-backed 页都报 operation not supported），退化为不带 ReadOnly 的普通注册。下表统计是 v2.2 历史口径 | **3 文件** / +191 −1 / 269 行 / 12.1 KiB（历史，`d4adfb478`）；现在 **1 文件** / +9 |
+**2026-12-06 更新：不是我们落后，是上游往前走了 593 个 llama.cpp 提交。**
+
+KVMem 上游 master（`f220085`，v0.20.poly1）pin 的 llamacpp base 是 `a946eb54`（`b12431`，11-16），
+我们的 fork 基是 `2ed8d0971`（12-06）——`llama_memory_i` 的**虚接口没变**（`src/llama-memory.h` diff 为空），
+但注入点周围漂了约 2000 行，其中 `src/llama-graph.cpp` 一处就 **840 行**，而 KVMem 的补丁正强改这个文件。
+
+更要紧的一条：**上游 master 的 Qwen4 支持只在 PolyStrata 引擎里，llama.cpp 路径完全没接 `llama_memory_hybrid_idx`**
+（`src/adapter/` 里一个 qwen4 字样都没有）。开 `-DLLAMA_KVMEM=ON` 跑 Qwen4 会在
+`static_cast<const llama_memory_hybrid_idx_context *>` 处 UB——**没有 guard、没有 warn**。
+
+完整分析见 [`docs/design/KVMEM-GAP.md`](../design/KVMEM-GAP.md)。
+
 | [`docs/llamacpp-kvmem.patch`](../llamacpp-kvmem.patch)（可选增量） | 第五代 KVMem 虚拟化：memory factory hook、attn Q/K capture 钩子、KV cache 跳过空洞清理、CUDA stage-in、`--kvmem*` CLI、`llama-kvmem-bridge`。**adapter 主体在外部**（`LLAMA_KVMEM_ROOT` 指向 `SgfKrc/kvmem`），本补丁只含 fork 侧接线 | **52 文件** / +1266 −135 / 2941 行 / 130.6 KiB（**未随 v2.2 重导，仍绑 v2.1 基底 `09338b85e`**） |
 
 三个补丁逐项相加等于 58 / +20169 −337（51 + 4 + 3，无文件重叠）：三个补丁之间只有 `src/CMakeLists.txt` 被主补丁改、核显与 pin 不碰它；
@@ -63,10 +75,23 @@ SLIM-ARC 补丁得 main-only 树 A，再正向生成两个 `git diff`。结果�
 
 | 补丁 | 叠在什么之上 | 叠完的树 |
 | --- | --- | --- |
-| `llamacpp-split.patch`（主） | 直接叠在基提交 `d4adfb478` 上 | `47821c1ea` |
+| `llamacpp-split.patch`（主） | 直接叠在基提交 `26c4f74c7`（2026-12-17）上 | `c32c2ea61` |
 | `llamacpp-vulkan-igpu.patch` | 叠在**主补丁之上**（与主补丁正交，也可单独 apply 到基提交） | `7550213e` |
-| `llamacpp-moe-pin.patch` | 叠在**主补丁之上**（`llama_context` 的调用点在主补丁里） | `47821c1ea`（= HEAD `83525f06f`） |
+| `llamacpp-moe-pin.patch` | **独立 apply**（只剩 `ggml-cuda.cu` 的 WDDM 回退，不依赖主补丁） | `c32c2ea61`（= HEAD `5e06f582c`） |
 | `llamacpp-kvmem.patch` | 叠在 **v2.1 的 `548c3dfb0` 之上**（**未随 v2.2 重导**，对 v2.2 树 apply 会冲突） | `192b2a3d0` |
+
+**2026-12-09 更新：三份 patch 文件未随 `d26407674` 重导。2026-12-15 再 rebase 到 `1f073164f`，2026-12-17 到 `26c4f74c7`，均未重导。**
+
+`scripts/export_patches.sh --base d26407674` 在验证增量 patch 时失败：
+
+```
+error: patch failed: tools/server/server-context.cpp:2715
+error: tools/server/server-context.cpp: patch does not apply
+```
+
+原因是这次 rebase 里 `server : serve a model split across machines` 那个提交的冲突解法取了上游的超集
+（`882eca0e0` 把逐条 min-step 驱逐重写成按 span 稀疏化），脚本按文件分组的增量假设被打破。
+**树 hash `5de496f63` 与二进制状态可信；patch 文件的字节数仍是 `d4adfb478` 时代的口径**，重导待办。
 
 **顺序是硬性的**：主 → SLIM-ARC → KVMem。KVMem 的 `src/llama-context.cpp` 改动相对**叠了 SLIM-ARC 之后**的版本写，
 直接叠在主补丁上会在 `src/llama-context.cpp:14` 冲突（已实测 `git apply --check` 失败）。「主 + KVMem」**不是**合法组合。
