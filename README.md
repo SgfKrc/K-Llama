@@ -9,8 +9,8 @@
 **中文** | [English](docs/README.en.md)
 
 > 状态：**方案（未实施）**——Qwen4 整模可跑，分段链在 state 通道落地前不出 token  
-> 更新日期：2026-12-25
-> 上游基底：llama.cpp `5090ef288`（2026-12-25）；13 个分段提交在 `H:\llamacpp-c` 的 `rebase/onto-20261115`（HEAD `03692310c`）  
+> 更新日期：2027-01-02
+> 上游基底：llama.cpp `1642219b9`（2027-01-02）；13 个分段提交在 `H:\llamacpp-c` 的 `rebase/onto-20261115`（HEAD `329311ada`）  
 > 适用范围：对外入口——定位、与 v2.2 的差别、当前状态、关键约束、对照基线与文档索引。分段机制归 [ARCHITECTURE]，v3 计划归 [V3-PLAN]。
 
 `llama-server` 自己就是链的驱动者：`/completion`、`/chat/completions`、slot、prompt cache 全走原生实现，客户端不需要知道段在哪台机器上。分段之后能力要与整模对齐，判据是逐位/逐字节相同，不比生成的文字（[SEGMENTED-LIMITS]、[TESTING]）。

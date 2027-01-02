@@ -75,12 +75,12 @@ SLIM-ARC 补丁得 main-only 树 A，再正向生成两个 `git diff`。结果�
 
 | 补丁 | 叠在什么之上 | 叠完的树 |
 | --- | --- | --- |
-| `llamacpp-split.patch`（主） | 直接叠在基提交 `5090ef288`（2026-12-25）上 | `4a05b2ad0` |
-| `llamacpp-vulkan-igpu.patch` | 叠在**主补丁之上**（与主补丁正交，也可单独 apply 到基提交） | `7550213e` |
-| `llamacpp-moe-pin.patch` | **独立 apply**（只剩 `ggml-cuda.cu` 的 WDDM 回退，不依赖主补丁） | `4a05b2ad0`（= HEAD `03692310c`） |
+| `llamacpp-split.patch`（主） | 直接叠在基提交 `1642219b9`（2027-01-02）上 | `ab14fde71` |
+| `llamacpp-vulkan-igpu.patch` | 叠在**主补丁之上**（与主补丁正交，也可单独 apply 到基提交） | `d2e3fee04` |
+| `llamacpp-moe-pin.patch` | **独立 apply**（只剩 `ggml-cuda.cu` 的 WDDM 回退，不依赖主补丁） | `de67a55dc`（= HEAD `329311ada`） |
 | `llamacpp-kvmem.patch` | 叠在 **v2.1 的 `548c3dfb0` 之上**（**未随 v2.2 重导**，对 v2.2 树 apply 会冲突） | `192b2a3d0` |
 
-**2026-12-09 更新：三份 patch 文件未随 `d26407674` 重导。2026-12-15 再 rebase 到 `1f073164f`，2026-12-17 到 `26c4f74c7`，2026-12-25 到 `5090ef288`，均未重导。**
+**2027-01-02 重导：三份 patch 已随 rebase 到 `1642219b9` 重新导出**（主补丁 +22140 −540 / 127 文件，树 `ab14fde71`；vulkan +232 −11 / 4 文件，树 `d2e3fee04`；moe-pin +9 / 1 文件，树 `de67a55dc` = HEAD `329311ada`）。`scripts/export_patches.sh --base 1642219b9` 的 overlay 与 replay 均 OK。2026-12-09～12-25 的若干次 rebase 当时未重导 patch，下面保留那次的失败记录（历史）。
 
 `scripts/export_patches.sh --base d26407674` 在验证增量 patch 时失败：
 
